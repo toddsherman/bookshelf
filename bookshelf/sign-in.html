@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta name="apple-mobile-web-app-title" content="Bookshelf" />
+    <meta name="robots" content="noindex" />
+    <title>My Bookshelf</title>
+    <link rel="icon" href="{{base}}/icon.svg" />
+    <link rel="apple-touch-icon" href="{{base}}/icon-180.png" />
+    <link rel="manifest" href="{{base}}/manifest.webmanifest" />
+    <link rel="stylesheet" href="{{base}}/style.css" />
+    <script src="{{base}}/sign-in.js" defer></script>
+  </head>
+  <body>
+    <div class="return-bar">
+      <a href="https://www.todd.sh/">← todd.sh</a>
+    </div>
+    <main class="sign-in">
+      <img src="{{base}}/icon.svg" width="72" height="72" alt="" />
+      <h1>My Bookshelf</h1>
+      <p id="install" hidden>
+        To keep this on your iPad, tap Share, then <b>Add to Home Screen</b>. Open it from there and enter the code
+        once.
+      </p>
+      <form>
+        <label for="code">Secret code</label>
+        <input
+          id="code"
+          type="password"
+          autocomplete="current-password"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          maxlength="200"
+          required
+        />
+        <p id="error" role="alert"></p>
+        <button class="primary">Open the bookshelf</button>
+      </form>
+    </main>
+  </body>
+</html>

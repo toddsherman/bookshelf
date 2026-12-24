@@ -1,0 +1,10 @@
+{
+  "genres": {
+    "The Lantern Club": "Mystery,Funny",
+    "A Standalone Title": "Sci-fi"
+  },
+  "topics": [
+    ["Lantern Club|Another Series", "mystery humor"],
+    ["Standalone Title", "space science"]
+  ]
+}

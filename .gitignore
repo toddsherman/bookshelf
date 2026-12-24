@@ -1,0 +1,28 @@
+# This folder also holds a family's private files, so nothing is included unless it's named here.
+/*
+!/.gitignore
+!/.vercelignore
+!/README.md
+!/Set Up Claude.command
+!/api
+!/app.mjs
+!/bookshelf
+/bookshelf/covers
+!/hosted
+!/library.mjs
+!/package.json
+!/package-lock.json
+!/recommendations
+/recommendations/shelf-series.json
+!/scripts
+/scripts/*
+!/scripts/create-library.mjs
+!/scripts/fetch-covers.mjs
+!/server.mjs
+!/settings.mjs
+!/settings.example.json
+!/tests
+!/vercel.json
+.DS_Store
+.env*
+*.db

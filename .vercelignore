@@ -1,0 +1,15 @@
+# Upload only what the hosted app needs. Everything else stays on this computer.
+/*
+!/api
+!/app.mjs
+!/bookshelf
+!/hosted
+!/library.mjs
+!/package.json
+!/package-lock.json
+!/ratings-page
+/ratings-page/*
+!/ratings-page/covers
+!/recommendations
+!/settings.mjs
+!/vercel.json

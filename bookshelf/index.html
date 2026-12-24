@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f4f1ea" />
+    <meta name="apple-mobile-web-app-title" content="Bookshelf" />
+    <title>My Bookshelf</title>
+    <link rel="icon" href="{{base}}/icon.svg" />
+    <link rel="apple-touch-icon" href="{{base}}/icon-180.png" />
+    <link rel="manifest" href="{{base}}/manifest.webmanifest" />
+    <link rel="stylesheet" href="{{base}}/style.css" />
+    <script src="{{base}}/app.js" defer></script>
+  </head>
+  <body>
+    <div class="return-bar">
+      <a href="https://www.todd.sh/">← todd.sh</a>
+    </div>
+    <header>
+      <div class="wrap bar">
+        <a href="#discover" class="brand"
+          ><img src="{{base}}/icon.svg" width="41" height="41" alt="" />My Bookshelf</a
+        >
+        <nav aria-label="Bookshelf">
+          <a href="#discover" id="discover">Discover</a><a href="#books" id="books">My books</a
+          ><a href="#saved" id="saved">Saved</a><a href="#nope" id="nope">Nope</a>
+        </nav>
+        <button type="button" id="add" class="primary" disabled>
+          <span aria-hidden="true">＋</span> Add a book
+        </button>
+      </div>
+    </header>
+    <main class="wrap">
+      <div id="heading"><p>Opening the bookshelf…</p></div>
+      <div id="controls"></div>
+      <div id="grid"></div>
+      <div id="end"></div>
+    </main>
+    <dialog aria-labelledby="dialog-title" id="details"></dialog>
+    <aside role="status" id="toast" hidden></aside>
+  </body>
+</html>
