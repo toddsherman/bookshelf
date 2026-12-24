@@ -10,7 +10,7 @@ This is the code behind it. The live app is behind a sign-in, and his books and 
 - **My books** holds what the reader has finished, rated with a thumbs down, a thumbs up or two thumbs up. It sorts by latest rating or by title. “Didn’t read” corrects a mistake.
 - **Saved** holds books to read later.
 - **Nope** holds books the reader doesn’t want to read. That counts as a mild no, weaker than a thumbs down.
-- **Add a book** covers anything read at school or borrowed.
+- **Add a book** finds anything read at school or borrowed after a few letters, from a list of 7,000 popular books. It looks on Open Library when nothing matches.
 
 It’s plain JavaScript on Node’s built-in HTTP server and SQLite, with no framework or build step. It can be added to an iPad’s Home Screen.
 
@@ -35,6 +35,12 @@ Plain rules run first. A book on the shelf can’t be picked, and a sequel appea
 If there’s an Anthropic API key, [Claude Sonnet 5.6](recommendations/claude.mjs) then orders the list. It gets the rated books with rough dates, the books turned down and the catalog, but never the reader’s name. It can only pick from the catalog. The result is saved and reused until a rating or the Nope list changes. The app waits 30 seconds after the last change and asks at most five times a day. A ranking cost about 8 cents in December 2026.
 
 Set `ANTHROPIC_API_KEY`, or on a Mac double-click **Set Up Claude.command** to keep the key in your login Keychain. Without a key, the local ranking does the whole job.
+
+## The search list
+
+[booklist.txt](recommendations/booklist.txt) holds 7,000 popular children’s and young adult books for **Add a book**. They were gathered from Open Library in December 2026, then sorted by age and genre with a language model running on a Mac. Nobody has checked every title, so Discover never picks from it. Each line can be edited by hand. The columns are explained in [booklist.mjs](recommendations/booklist.mjs).
+
+Covers for these books come from Open Library through the app’s own server.
 
 ## Your own books
 
@@ -70,7 +76,7 @@ npm install
 npm test
 ```
 
-The tests use an invented library and simulated Claude replies. `node --test tests/discover.cjs` checks the app in a browser and needs the `playwright` package and Google Chrome. To run the sign-in and storage tests on a real database, install `pg` and set `TEST_DATABASE_URL` to an empty Postgres database.
+The tests use an invented library and simulated Claude replies. `node --test tests/discover.cjs tests/add.cjs` checks the app in a browser and needs the `playwright` package and Google Chrome. To run the sign-in and storage tests on a real database, install `pg` and set `TEST_DATABASE_URL` to an empty Postgres database.
 
 ## Credits
 

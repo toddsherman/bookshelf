@@ -8,7 +8,8 @@ import { favoriteGenres, genreList, parseGenres } from "../recommendations/genre
 import { similarBooks } from "../recommendations/similar.mjs";
 import { eligible, key } from "../recommendations/identity.mjs";
 import { start } from "../server.mjs";
-import { picks } from "../recommendations/catalog.mjs";
+import { picks, topicsList } from "../recommendations/catalog.mjs";
+import { bookList, searchRows } from "../recommendations/booklist.mjs";
 import { affinity } from "../recommendations/taste.mjs";
 import { createRanker } from "../recommendations/claude.mjs";
 import { hasCovers, readerName, sampleLibrary } from "./sample.mjs";
@@ -18,6 +19,12 @@ async function fixture(t) {
   const dir = dirname(dbPath);
   const db = new DatabaseSync(dbPath);
   let app;
+  // Open Library, played by whatever a test puts in `answer`.
+  const online = { asked: [], answer: () => assert.fail("Unplanned request") };
+  const request = async (url) => {
+    online.asked.push(String(url));
+    return online.answer(String(url));
+  };
   const restart = async () => {
     if (app) await new Promise((ok) => app.server.close(ok));
     const ranker = createRanker({
@@ -25,7 +32,7 @@ async function fixture(t) {
       getKey: () => "",
       request: () => assert.fail("Unplanned API request"),
     });
-    app = await start({ port: 0, dbPath, readerName, ranker });
+    app = await start({ port: 0, dbPath, readerName, ranker, request });
   };
   t.after(async () => {
     if (app) await new Promise((ok) => app.server.close(ok));
@@ -48,7 +55,7 @@ async function fixture(t) {
     assert.equal(res.status, code);
     return res.json();
   };
-  return { db, dir, dbPath, initial, get, post, restart, url: app.url };
+  return { db, dir, dbPath, initial, get, post, restart, online, url: app.url };
 }
 const review = { status: "read", rating: "up" };
 const user = (db) => db.prepare("SELECT id FROM readers WHERE name=?").get(readerName).id;
@@ -433,4 +440,105 @@ test("school books can be added once, with no invented dates", async (t) => {
   assert.deepEqual(added.tags, manual.tags);
   await post({ ...manual, title: "An Example", author: "A. Test" }, 409);
   await post({ ...manual, author: "Other writer" });
+});
+
+test("the search list has thousands of different books that the shelf can describe", () => {
+  assert(bookList.length > 4000);
+  const catalog = new Set(picks.map(key));
+  for (const book of bookList) {
+    assert(!catalog.has(key(book)), book.title);
+    assert(book.title.length <= 120 && book.author.length <= 80, book.title);
+    assert(book.genres.length && book.genres.every((genre) => genreList.includes(genre)), book.title);
+    assert(
+      book.tags.every((tag) => topicsList.includes(tag)),
+      book.title,
+    );
+    assert(book.number === null || (book.series && Number.isInteger(book.number) && book.number > 0), book.title);
+  }
+});
+
+test("a book from the search list can be rated, saved or turned down like any other", async (t) => {
+  const { db, get, post } = await fixture(t);
+  const [first, second, third] = bookList.filter((book) => book.number);
+  const saved = await post({ id: first.id, ...review, finishWindow: "week" });
+  const entry = saved.history.find((book) => book.id === saved.changed);
+  for (const field of ["title", "author", "series", "number", "audience"])
+    assert.deepEqual(entry[field], first[field], field);
+  // A cover saved on this computer comes first.
+  if (!entry.cover.startsWith("/history-covers/")) assert.equal(entry.cover, first.cover);
+  assert.deepEqual([entry.status, entry.rating, entry.finishWindow], ["read", "up", "week"]);
+  assert(entry.genres.length > 0);
+  // Adding it again, from the list or by hand, points to the one that's there.
+  assert.match((await post({ id: first.id, ...review }, 409)).error, /Open My books/);
+  await post({ title: first.title, author: first.author, ...review }, 409);
+  assert.equal((await post({ id: entry.id, ...review, rating: "down" })).changed, entry.id);
+
+  // Taking back a bookmark or a Nope leaves nothing behind. Discover never picks from this list.
+  for (const [book, status, undo] of [
+    [second, "want", "unsave"],
+    [third, "nope", "unnope"],
+  ]) {
+    const { changed } = await post({ id: book.id, status });
+    await post({ id: changed, status: undo });
+    const shelf = await get();
+    assert(!shelf.history.some((entry) => key(entry) === key(book)));
+    assert(shelf.recommendations.every(({ id }) => id.startsWith("pick:")));
+  }
+  assert.equal(db.prepare("SELECT count(*) AS n FROM shelf_suggestions").get().n, 0);
+  await post({ id: "list:OL0W", ...review }, 400);
+});
+
+test("the search list, its covers and online searches come through the bookshelf", async (t) => {
+  const { initial, url, online } = await fixture(t);
+  const list = await fetch(url + initial.bookList);
+  assert.match(list.headers.get("cache-control"), /^private, .*immutable/);
+  assert.equal(await list.text(), searchRows);
+  assert.equal(JSON.parse(searchRows).length, picks.length + bookList.length);
+
+  // Only covers in the list are fetched, by number.
+  assert.equal((await fetch(url + "/list-covers/OL0W.jpg")).status, 404);
+  assert.deepEqual(online.asked, []);
+  const book = bookList.find(({ cover }) => cover);
+  online.answer = () => new Response("a cover", { headers: { "Content-Type": "image/jpeg" } });
+  for (const [path, size] of [
+    [book.cover, "L"],
+    [book.cover.replace(".jpg", "-small.jpg"), "M"],
+  ]) {
+    const cover = await fetch(url + path);
+    assert.equal(await cover.text(), "a cover");
+    assert.match(cover.headers.get("cache-control"), /^private/);
+    assert.equal(
+      online.asked.pop(),
+      `https://covers.openlibrary.org/b/id/${book.coverId}-${size}.jpg?default=false`,
+    );
+  }
+  online.answer = () => new Response("missing", { status: 404 });
+  assert.equal((await fetch(url + book.cover)).status, 404);
+
+  // Books that say they're for adults are left out. A children's classic with a romance in it isn't.
+  const search = (words) => fetch(url + "/api/search?" + new URLSearchParams({ q: words }));
+  online.answer = () =>
+    Response.json({
+      docs: [
+        { title: "Harbor Lights", author_name: ["Jo Invented", "Someone"], first_publish_year: 2011 },
+        { title: "Harbor Nights", author_name: ["Jo Invented"], subject: ["Contemporary Romance"] },
+        { title: "Harbor Girls", author_name: ["Jo Invented"], subject: ["Romance", "Juvenile fiction"] },
+        { title: "Harbor Heat", author_name: ["Jo Invented"], subject: ["Erotic fiction", "Young adult"] },
+        { title: "Harbor Sights" },
+      ],
+    });
+  assert.deepEqual(await (await search("harbor")).json(), {
+    books: [
+      { title: "Harbor Lights", author: "Jo Invented", year: 2011 },
+      { title: "Harbor Girls", author: "Jo Invented", year: null },
+    ],
+  });
+  assert.equal(new URL(online.asked.at(-1)).searchParams.get("q"), "harbor language:eng");
+  const before = online.asked.length;
+  assert.equal((await search(" h ")).status, 400);
+  assert.equal(online.asked.length, before);
+  online.answer = () => new Response("", { status: 503 });
+  const failed = await search("harbor");
+  assert.equal(failed.status, 502);
+  assert.match((await failed.json()).error, /type the book in/);
 });

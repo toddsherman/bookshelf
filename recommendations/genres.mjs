@@ -51,8 +51,9 @@ const fromTopic = {
   powers: "Superpowers",
   survival: "Survival",
 };
-export function shelfGenres(book) {
-  const known = shelf.get(normalize(book.series)) ?? shelf.get(normalize(book.title));
+// `listed` holds the genres from the search list, for a book that's on it.
+export function shelfGenres(book, listed) {
+  const known = shelf.get(normalize(book.series)) ?? shelf.get(normalize(book.title)) ?? listed;
   if (known) return known;
   return [...new Set((book.tags ?? []).map((tag) => fromTopic[tag]).filter(Boolean))].slice(0, 3);
 }

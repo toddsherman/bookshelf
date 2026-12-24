@@ -2,13 +2,14 @@ import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { key, normalize, eligible } from "./recommendations/identity.mjs";
+import { key, normalize } from "./recommendations/identity.mjs";
 import { recommend } from "./recommendations/rank.mjs";
 import { finishWindows } from "./recommendations/taste.mjs";
 import { favoriteGenres, genreList, shelfGenres } from "./recommendations/genres.mjs";
 import { similarBooks } from "./recommendations/similar.mjs";
 import { applyOrder } from "./recommendations/claude.mjs";
 import { settings } from "./settings.mjs";
+import { listById, listByKey } from "./recommendations/booklist.mjs";
 import { byId, byKey, picks, seriesGenres, topics, topicsList } from "./recommendations/catalog.mjs";
 
 export const defaultPath = fileURLToPath(new URL("./books.db", import.meta.url));
@@ -108,6 +109,7 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
       .map(({ bid, ...row }) => {
         const book = { ...row, status: row.status === "abandoned" ? "nope" : row.status };
         const match = byKey.get(key(book));
+        const listed = listByKey.get(key(book));
         const asset = existsSync(new URL("./ratings-page/covers/" + bid + ".jpg", import.meta.url))
           ? "/history-covers/" + bid + ".jpg"
           : null;
@@ -118,7 +120,7 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
           finishWindow: finishes.get(bid)?.period ?? null,
           finishAsOf: finishes.get(bid)?.as_of ?? null,
           canUnsave: book.status === "want" && !book.rating && saved.has(bid),
-          cover: asset || match?.cover || null,
+          cover: asset || match?.cover || listed?.cover || null,
           description: match?.description,
           series: book.series ?? match?.series ?? null,
           number: book.number ?? match?.number ?? null,
@@ -126,7 +128,7 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
         };
         return {
           ...entry,
-          genres: match?.genres ?? seriesGenres.get(normalize(entry.series)) ?? shelfGenres(entry),
+          genres: match?.genres ?? seriesGenres.get(normalize(entry.series)) ?? shelfGenres(entry, listed?.genres),
         };
       });
   }
@@ -191,7 +193,7 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
           (book) => book.id === data.id && book.status === from && (from === "nope" || book.canUnsave),
         );
         check(entry, `This book isn’t in ${tabs[from]}.`, 409);
-        if (!byKey.has(key(entry))) {
+        if (!byKey.has(key(entry)) && !listByKey.has(key(entry))) {
           db.prepare("INSERT INTO shelf_suggestions(reader_id,title,author,tags) VALUES(?,?,?,?)").run(
             reader.id,
             entry.title,
@@ -249,7 +251,7 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
       !suggest || (data.id == null && data.reviewed === true),
       "Confirm that the book fits the reading preferences.",
     );
-    const requested = byId.get(data.id) ?? suggestions().find((b) => b.id === data.id);
+    const requested = byId.get(data.id) ?? listById.get(data.id) ?? suggestions().find((b) => b.id === data.id);
     let manual;
     if (data.id == null) {
       const tags = data.tags ?? [];
@@ -271,7 +273,6 @@ export function openLibrary(dbPath = defaultPath, claudeOrder = () => null, read
       const owned = entries.find((b) => b.id === data.id);
       const choice = requested ?? owned ?? manual;
       check(choice, "This book is unavailable.", 404);
-      if (requested) check(eligible([choice], entries).length, "Already on your shelf. Refresh to see where.", 409);
       // A bookmark can become a Nope. A book already read can't.
       if (owned) check(!want && !(nope && owned.status !== "want"), `Already in ${tabs[owned.status]}.`, 409);
       const match = byKey.get(key(choice));

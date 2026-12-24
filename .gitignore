@@ -10,6 +10,7 @@
 /bookshelf/covers
 !/hosted
 !/library.mjs
+!/openlibrary.mjs
 !/package.json
 !/package-lock.json
 !/recommendations

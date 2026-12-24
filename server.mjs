@@ -10,10 +10,11 @@ export async function start({
   dbPath = defaultPath,
   port = 43117,
   readerName,
+  request,
   ranker = createRanker({ storage: rankingFile(join(dirname(dbPath), "claude-ranking.json")) }),
 } = {}) {
   const library = openLibrary(dbPath, ranker.order, readerName);
-  const app = createApp({ library, ranker, token: randomUUID() });
+  const app = createApp({ library, ranker, token: randomUUID(), request });
   async function handle(req) {
     const host = "127.0.0.1:" + server.address().port;
     const { origin } = req.headers;
@@ -27,12 +28,12 @@ export async function start({
       if (length > 16384) return json(413, { error: "The entry is too long." });
       chunks.push(chunk);
     }
-    const request = new Request("http://" + host + "/", {
+    const request = new Request("http://" + host + req.url, {
       method: req.method,
       headers: req.headers,
       body: post ? Buffer.concat(chunks) : undefined,
     });
-    return app(request, req.url);
+    return app(request, new URL(request.url).pathname);
   }
   const server = createServer(async (req, res) => {
     let response;

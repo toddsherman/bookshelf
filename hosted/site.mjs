@@ -9,7 +9,7 @@ import { needsRenewal, pageToken, sessionCookie, sessionLeft, signIn } from "./a
 
 // The bookshelf behind a sign-in. The shelf is the same SQLite database the Mac version uses,
 // kept as one value in Postgres and opened from a temporary file for each request.
-export function createSite({ store, origin, base, ranker: rankerOptions = {} }) {
+export function createSite({ store, origin, base, ranker: rankerOptions = {}, request: online }) {
   const signedOut = () => json(401, { error: "Sign in again to open the bookshelf." });
 
   async function open(request, path, access) {
@@ -34,7 +34,10 @@ export function createSite({ store, origin, base, ranker: rankerOptions = {} }) 
     let library;
     try {
       library = openLibrary(temporary, ranker.order);
-      const response = await createApp({ library, ranker, token: pageToken(access), base })(request, path);
+      const response = await createApp({ library, ranker, token: pageToken(access), base, request: online })(
+        request,
+        path,
+      );
       if (!saving || !response.ok) return response;
       library.close();
       library = null;

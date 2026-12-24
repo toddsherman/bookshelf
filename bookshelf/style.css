@@ -585,6 +585,9 @@ nav .count {
   gap: 12px;
   margin: 0 0 25px;
 }
+[hidden] {
+  display: none !important;
+}
 .search {
   position: relative;
   display: flex;
@@ -803,8 +806,128 @@ legend {
   padding: 8px 4px;
 }
 .choices .wide,
-.finish label:has([value="keep"]) {
+.finish label:last-child:nth-child(3n + 1) {
   grid-column: 1 / -1;
+}
+/* The dates an answer meant, in place of the choices. */
+.finished {
+  display: flex;
+  align-items: stretch;
+  gap: 9px;
+}
+.finished span {
+  flex: 1;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 10px;
+  font-size: 14px;
+  text-align: center;
+  color: var(--muted);
+  background: var(--paper-deep);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.finished button {
+  min-height: 44px;
+  padding: 0 18px;
+  font-size: 14px;
+  color: var(--blue);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+}
+.finished button:hover {
+  border-color: var(--blue);
+}
+/* Add a book. It sits at the top of the screen, because a keyboard covers the lower half of an iPad. */
+dialog:has(#find) {
+  margin-top: 4dvh;
+}
+dialog:has(#find) .inside {
+  min-height: min(660px, 88dvh);
+}
+.inside > .search {
+  margin-top: 16px;
+}
+.inside > .search input {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+}
+#found {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+#found button {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  width: 100%;
+  min-height: 64px;
+  padding: 6px 8px;
+  text-align: left;
+  border-radius: 6px;
+}
+#found li + li {
+  border-top: 1px solid var(--rule);
+}
+#found button:hover {
+  background: var(--paper-deep);
+}
+#found img,
+#found .blank {
+  flex: none;
+  width: 36px;
+  height: 52px;
+  object-fit: cover;
+  border-radius: 2px;
+  background: var(--rule);
+}
+#found button > span:not(.blank) {
+  flex: 1;
+  min-width: 0;
+}
+#found b {
+  display: block;
+  font: bold 17px/1.25 var(--serif);
+  overflow-wrap: anywhere;
+}
+#found em {
+  flex: none;
+  font-size: 12px;
+  font-style: normal;
+  color: var(--blue);
+}
+#found .online {
+  padding: 16px 8px 8px;
+  font-size: 13px;
+  color: var(--muted);
+}
+#searching:empty {
+  display: none;
+}
+.by-hand button {
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 14px;
+  color: var(--blue);
+  text-decoration: underline;
+}
+#back {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: -16px 0 6px -4px;
+  padding: 0 4px;
+  font-size: 14px;
+  color: var(--blue);
+}
+#back .icon {
+  width: 18px;
+  height: 18px;
 }
 @media (max-width: 510px) {
   .choices.finish {

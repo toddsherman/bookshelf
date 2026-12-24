@@ -5,6 +5,7 @@
 !/bookshelf
 !/hosted
 !/library.mjs
+!/openlibrary.mjs
 !/package.json
 !/package-lock.json
 !/ratings-page

@@ -22,6 +22,7 @@ const paths = {
   nope: '<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>',
   check: '<path d="m4 12 5 5L20 6"/>',
   arrow: '<path d="M4 12h16m-6-6 6 6-6 6"/>',
+  back: '<path d="M20 12H4m6 6-6-6 6-6"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   up: '<path d="M7 21H3V10h4m0 11V10l5-7c2 0 3 1 2 5l-.3 1.5H19c1.6 0 2.3 1.3 2 3l-1.5 6.3A3 3 0 0 1 16.6 21H7Z"/>',
   star: '<path fill="currentColor" d="m12 3 2.7 5.8 6.3.8-4.6 4.4 1.2 6.3L12 17.2l-5.6 3.1 1.2-6.3L3 9.6l6.3-.8z"/>',
@@ -381,7 +382,8 @@ function rankingStatus() {
         ? ""
         : `${message} ${ranked ? "This is Claude’s last ranking." : "This is the bookshelf’s own order."}`;
 }
-async function submit(payload) {
+// `added` is the title of a book saved from Add a book, which then goes back to the search for the next one.
+async function submit(payload, added) {
   if (busy) return;
   busy = true;
   // The reply to this save already includes any ranking that finished before it.
@@ -393,7 +395,7 @@ async function submit(payload) {
   }
   try {
     const result = await call("/api/books", payload);
-    if (current) dialog.close();
+    if (current && !added) dialog.close();
     // The list can reorder after any rating. Keep the same row in view,
     // even if the new cards above it have taller titles.
     const slot = discovering() ? filteredPicks().findIndex((item) => item.id === payload.id) : -1;
@@ -401,7 +403,7 @@ async function submit(payload) {
     const scrolled = window.scrollY > 0;
     library = result;
     if (rankedBefore) newRanking = false;
-    if (view() === "books" && !payload.id) {
+    if (view() === "books" && added) {
       filter = "all";
       query = "";
     }
@@ -411,23 +413,29 @@ async function submit(payload) {
       if (scrolled) window.scrollBy(0, replacement.getBoundingClientRect().top - before);
       replacement.querySelector(".title")?.focus({ preventScroll: true });
     }
-    note(
-      payload.status === "unsave"
-        ? "Removed from Saved"
-        : payload.status === "nope"
-          ? "Moved to Nope"
-          : payload.status === "unnope"
-            ? "Removed from Nope. Discover can suggest it again."
-            : payload.status === "not_read"
-              ? "Removed from My books"
-              : payload.status === "suggest"
-                ? "Added to the suggestions"
-                : payload.status === "want"
-                  ? "Saved. Find it in the Saved tab."
-                  : discovering()
-                    ? "Rating saved. Your picks are updated."
-                    : "Rating saved to My books",
-    );
+    if (added) {
+      const place = { read: "is in My books", want: "is in Saved", nope: "is in Nope", suggest: "is a suggestion" };
+      lookup = "";
+      openSearch(place[payload.status] ? `${added} ${place[payload.status]}.` : `${added} is updated.`);
+    } else {
+      note(
+        payload.status === "unsave"
+          ? "Removed from Saved"
+          : payload.status === "nope"
+            ? "Moved to Nope"
+            : payload.status === "unnope"
+              ? "Removed from Nope. Discover can suggest it again."
+              : payload.status === "not_read"
+                ? "Removed from My books"
+                : payload.status === "suggest"
+                  ? "Added to the suggestions"
+                  : payload.status === "want"
+                    ? "Saved. Find it in the Saved tab."
+                    : discovering()
+                      ? "Rating saved. Your picks are updated."
+                      : "Rating saved to My books",
+      );
+    }
     scheduleRanking(settleTime);
   } catch (e) {
     const message = connectionError(e);
@@ -439,24 +447,64 @@ async function submit(payload) {
   }
   showNewRanking();
 }
+// "In the last week" stops making sense a week later, so show the dates it meant on the day it was chosen.
+function finishDates(value, from) {
+  const day = (days, months = 0) => {
+    const date = new Date(from + "T12:00:00");
+    const start = new Date(date.getFullYear(), date.getMonth() - months, 1, 12);
+    // A month before March 31 is the end of February, not March 3.
+    const last = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+    start.setDate(Math.min(date.getDate(), last) - days);
+    return start;
+  };
+  const range = (start, format) =>
+    "Around " + new Intl.DateTimeFormat("en-US", format).formatRange(start, day(0)).replace(/\s–\s/, " – ");
+  const exact = { month: "short", day: "numeric", year: "numeric" };
+  const monthly = { month: "short", year: "numeric" };
+  if (value === "week") return range(day(7), exact);
+  if (value === "month") return range(day(0, 1), exact);
+  if (value === "six_months") return range(day(0, 6), monthly);
+  if (value === "year") return range(day(0, 12), monthly);
+  if (value === "older") return "Before " + day(0, 12).toLocaleDateString("en-US", monthly);
+  return "";
+}
 function finishChoices(b) {
   const options = [...library.finishWindows, { value: "", label: "Not sure" }];
-  const previous = options.find((option) => option.value === b?.finishWindow);
-  let selected = previous?.value;
-  if (b?.finished || (previous && b.finishAsOf !== library.today)) {
-    selected = "keep";
-    const label = b.finished
-      ? "Keep " + dateLabel(b.finished)
-      : "Keep “" + previous.label + "” from " + dateLabel(b.finishAsOf);
-    options.unshift({ value: selected, label });
-  }
+  const today = b?.finishWindow && b.finishAsOf === library.today;
+  // An answer from an earlier day is kept as it was unless it's changed.
+  const kept = b?.finished
+    ? dateLabel(b.finished)
+    : b?.finishWindow && !today && finishDates(b.finishWindow, b.finishAsOf);
+  const selected = kept ? "keep" : today ? b.finishWindow : undefined;
+  const shown = kept || (today && finishDates(b.finishWindow, b.finishAsOf));
+  const choice = ({ value, label }) =>
+    `<label><input type="radio" name="finishWindow" value="${esc(value)}" ${value === selected ? "checked" : ""}><span>${esc(label)}</span></label>`;
   return `<fieldset id="finish"><legend>When did you finish it? <span>Optional</span></legend>
-    <div class="choices finish">${options
-      .map(
-        ({ value, label }) =>
-          `<label><input type="radio" name="finishWindow" value="${esc(value)}" ${value === selected ? "checked" : ""}><span>${esc(label)}</span></label>`,
-      )
-      .join("")}</div></fieldset>`;
+    <div class="finished" ${shown ? "" : "hidden"}><span id="finish-dates">${esc(shown || "")}</span><button type="button" id="change-finish" aria-label="Change when you finished it">Change</button></div>
+    <div class="choices finish" ${shown ? "hidden" : ""}>${kept ? '<input type="radio" name="finishWindow" value="keep" checked hidden>' : ""}${options.map(choice).join("")}</div></fieldset>`;
+}
+// Choosing a time shows its dates in place of the choices, with a way back.
+function finishControls() {
+  const [chosen, choices] = [dialog.querySelector(".finished"), dialog.querySelector(".choices.finish")];
+  if (!chosen) return;
+  const show = (dates) => {
+    $("#finish-dates").textContent = dates;
+    chosen.hidden = !dates;
+    choices.hidden = Boolean(dates);
+  };
+  // Arrow keys pass through every choice, so only a tap or a click settles it.
+  choices.onclick = (event) => {
+    const input = event.target.closest("label")?.querySelector("input");
+    const dates = event.detail && input && finishDates(input.value, library.today);
+    if (!dates) return;
+    input.checked = true;
+    show(dates);
+    $("#change-finish").focus({ preventScroll: true });
+  };
+  $("#change-finish").onclick = () => {
+    show("");
+    (choices.querySelector("input:checked:not([hidden])") ?? choices.querySelector("input:not([hidden])")).focus();
+  };
 }
 function bookFacts(b) {
   const rows = facts(b);
@@ -474,7 +522,206 @@ function unreadChoices(b) {
       : `${b.status && !b.canUnsave ? "" : bookmark}<button type="button" id="decline">${icon("nope")}I don’t want to read this</button>`
   }</div>`;
 }
-function openBook(b, suggest = false) {
+// Every book that can be found when adding one, most popular first. It loads once and then answers
+// as fast as he can type.
+let bookList;
+const fold = (text) => text.normalize("NFKD").toLowerCase().replace(/\p{M}/gu, "").replace(/['’]/g, "");
+const words = (text) => fold(text).match(/[\p{L}\p{N}]+/gu) ?? [];
+// The same test the server uses to tell that two books are the same.
+const sameBook = (b) =>
+  JSON.stringify(
+    [b.title, b.author].map((text) =>
+      text
+        .normalize("NFKD")
+        .toLowerCase()
+        .replace(/[\p{M}\p{P}\s]/gu, ""),
+    ),
+  );
+const plainName = (text) => words((text ?? "").replace(/^(the|an?)\s+/i, "")).join(" ");
+const searchable = (b) => ({
+  ...b,
+  name: plainName(b.title),
+  saga: plainName(b.series),
+  // People type J. K. Rowling as "jk rowling".
+  found:
+    " " +
+    [
+      b.title,
+      b.series,
+      b.number && "book " + b.number,
+      b.author,
+      b.author.replace(/(?<=\b\p{L})\.\s*(?=\p{L}\.)/gu, ""),
+    ]
+      .flatMap((text) => words(text || ""))
+      .join(" "),
+});
+function loadBooks() {
+  bookList ??= call(library.bookList).then(
+    (rows) =>
+      rows
+        .map(([id, title, author, series, number, genres, ya, cover, description]) => {
+          const path = id.startsWith("list:") ? `/list-covers/${id.slice(5)}` : `/covers/${id.slice(5)}`;
+          return {
+            id,
+            title,
+            author,
+            series: series || null,
+            number: number || null,
+            genres: genres.split(","),
+            audience: ya ? "Young Adult" : "Middle Grade",
+            description,
+            cover: cover ? path + ".jpg" : null,
+            smallCover: cover ? path + (id.startsWith("list:") ? "-small.jpg" : ".jpg") : null,
+          };
+        })
+        .map(searchable),
+    (e) => {
+      bookList = undefined;
+      throw e;
+    },
+  );
+  return bookList;
+}
+// One wrong, missing, extra or swapped letter, so "jakson" still finds Jackson.
+function nearly(typed, word) {
+  let i = 0;
+  while (i < typed.length && typed[i] === word[i]) i++;
+  if (i === typed.length) return true;
+  const rest = typed.slice(i + 1);
+  return (
+    word.startsWith(rest, i + 1) ||
+    word.startsWith(typed.slice(i), i + 1) ||
+    word.startsWith(rest, i) ||
+    (typed[i] === word[i + 1] && typed[i + 1] === word[i] && word.startsWith(typed.slice(i + 2), i + 2))
+  );
+}
+function findBooks(books, text, most) {
+  const typed = words(text);
+  if (!typed.length) return [];
+  const phrase = typed.join(" ").replace(/^(the|an?) (?=.)/, "");
+  const score = (b) =>
+    b.name === phrase
+      ? 4
+      : [b.name, b.saga].some((name) => name.startsWith(phrase))
+        ? 3
+        : (" " + b.name).includes(" " + phrase)
+          ? 2
+          : 1;
+  // The closest titles come first, then the most popular, with each series together in order.
+  const best = (matches) => {
+    const first = new Map();
+    matches.forEach((b, i) => first.has(b.series ?? i) || first.set(b.series ?? i, i));
+    return matches
+      .map((b, i) => ({ b, score: score(b), place: first.get(b.series ?? i) }))
+      .sort((x, y) => y.score - x.score || x.place - y.place || (x.b.number ?? 999) - (y.b.number ?? 999))
+      .slice(0, most)
+      .map(({ b }) => b);
+  };
+  const exact = books.filter((b) => typed.every((word) => b.found.includes(" " + word)));
+  if (exact.length) return best(exact);
+  return best(
+    books.filter((b) =>
+      typed.every(
+        (word) =>
+          b.found.includes(" " + word) || (word.length > 3 && b.found.split(" ").some((w) => nearly(word, w))),
+      ),
+    ),
+  );
+}
+let lookup = "";
+function openSearch(message = "") {
+  dialog.innerHTML = `<div class="inside"><button aria-label="Close" id="close">${icon("close")}</button>
+ <h2 id="dialog-title">Add a book</h2>
+ <p id="added" role="status">${message ? esc(message) + " Add another?" : "Find a book you’ve read, then rate it."}</p>
+ <label class="search">${icon("search")}<input type="search" id="find" aria-label="Find a book" placeholder="Title, author or series" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="search" maxlength="100" value="${esc(lookup)}"></label>
+ <ul id="found"></ul>
+ <p id="searching" role="status"></p>
+ <p class="by-hand">Not here? <button type="button" id="look-online">Look online</button> or <button type="button" id="by-hand">type it in yourself</button>.</p></div>`;
+  const input = $("#find");
+  const owned = new Map(library.history.map((b) => [sameBook(b), b]));
+  const shelf = library.history.map(searchable);
+  const tab = { read: "In My books", want: "In Saved", nope: "In Nope" };
+  let matches = [];
+  let online = [];
+  let waiting;
+  const row = (b, attribute, detail) =>
+    `<li><button type="button" ${attribute}>${b.smallCover || b.cover ? `<img src="${esc(base + (b.smallCover || b.cover))}" alt="">` : '<span class="blank"></span>'}<span><b>${esc(b.title)}</b><small>${detail}</small></span>${b.place ? `<em>${b.place}</em>` : ""}</button></li>`;
+  const draw = () => {
+    const place = (b) => ({ ...b, place: tab[owned.get(sameBook(b))?.status] });
+    $("#found").innerHTML =
+      matches
+        .map((b) =>
+          row(place(b), `data-book="${esc(b.id)}"`, [esc(b.author), series(b)].filter(Boolean).join(" · ")),
+        )
+        .join("") +
+      (online.length ? '<li class="online">More from Open Library</li>' : "") +
+      online
+        .map((b, i) => row(place(b), `data-online="${i}"`, [esc(b.author), b.year].filter(Boolean).join(" · ")))
+        .join("");
+  };
+  const show = async () => {
+    lookup = input.value;
+    const text = lookup;
+    clearTimeout(waiting);
+    online = [];
+    $("#searching").textContent = "";
+    let found = [];
+    try {
+      // A book on the shelf can be in the list too. Show it once.
+      const both = findBooks([...(await loadBooks()), ...shelf], text, 16);
+      found = [...new Map(both.map((b) => [sameBook(b), b])).values()].slice(0, 8);
+    } catch (e) {
+      $("#searching").textContent = connectionError(e);
+    }
+    if (input !== $("#find") || text !== input.value) return;
+    matches = found;
+    draw();
+    if (!matches.length && words(text).join("").length > 3) waiting = setTimeout(lookOnline, 600);
+  };
+  // The list can't hold everything, so Open Library is there for the rest.
+  const lookOnline = async () => {
+    const text = input.value;
+    if (words(text).join("").length < 2) return input.focus();
+    clearTimeout(waiting);
+    $("#searching").textContent = "Looking online…";
+    let problem = "";
+    try {
+      const known = new Set(matches.map(sameBook));
+      const { books } = await call("/api/search?" + new URLSearchParams({ q: text.trim() }));
+      if (input !== $("#find") || text !== input.value) return;
+      online = books.filter((b) => !known.has(sameBook(b)) && known.add(sameBook(b)));
+      if (!online.length) problem = "Nothing more online. Check the spelling, or type it in yourself.";
+    } catch (e) {
+      problem = connectionError(e);
+    }
+    if (input !== $("#find") || text !== input.value) return;
+    draw();
+    $("#searching").textContent = problem;
+  };
+  input.oninput = show;
+  // The keyboard covers half an iPad, so its search key puts it away.
+  input.onkeydown = (e) => {
+    if (e.key === "Enter") input.blur();
+  };
+  $("#found").onclick = (e) => {
+    const button = e.target.closest("button");
+    if (!button) return;
+    const b = button.dataset.book
+      ? matches.find((book) => book.id === button.dataset.book)
+      : online[button.dataset.online];
+    const mine = owned.get(sameBook(b));
+    if (mine || b.id) openBook(mine ?? b, { adding: true });
+    else openBook(null, { adding: true, draft: b });
+  };
+  $("#look-online").onclick = lookOnline;
+  $("#by-hand").onclick = () => openBook(null, { adding: true });
+  $("#close").onclick = () => dialog.close();
+  if (!dialog.open) dialog.showModal();
+  input.focus();
+  if (lookup) show();
+  else loadBooks().catch(() => {});
+}
+function openBook(b, { suggest = false, adding = false, draft } = {}) {
   const manual = !b;
   const action = suggest ? "Add suggestion" : b?.rating ? "Update rating" : "Save rating";
   // Corrects a book that was marked as read by mistake.
@@ -483,9 +730,10 @@ function openBook(b, suggest = false) {
       ? '<label class="wide"><input type="radio" name="rating" value="not_read"><span>Didn’t read</span></label>'
       : "";
   dialog.innerHTML = `<div class="inside"><button aria-label="Close" id="close">${icon("close")}</button>
+ ${adding ? `<button type="button" id="back">${icon("back")}Back to search</button>` : ""}
  ${
    manual
-     ? `<h2 id="dialog-title">Add a book</h2><p>${suggest ? "Suggest a middle grade or young adult book. Pick a few topics to help match it to your favorites." : "Read something at school or elsewhere? Add it to your shelf."}</p>
+     ? `<h2 id="dialog-title">Add a book</h2><p>${suggest ? "Suggest a middle grade or young adult book. Pick a few topics to help match it to your favorites." : "Give the title and the author, then rate it."}</p>
  <div class="modes"><button id="readMode" aria-pressed="${!suggest}">I’ve read it</button><button id="suggestMode" aria-pressed="${suggest}">Suggest a book</button></div>`
      : `<div class="info"><div class="smallbook">${cover(b)}</div><div>${b.series ? `<small>${series(b)}</small>` : ""}<h2 id="dialog-title">${esc(b.title)}</h2>
  <p class="author">${esc(b.author)}${b.audience === "Young Adult" ? " · Young adult" : ""}</p><p>${esc(b.description ?? "")}</p>
@@ -522,19 +770,23 @@ function openBook(b, suggest = false) {
     const switchMode = (next) => {
       if (suggest === next) return;
       const data = new FormData($("#review"));
-      openBook(null, next);
+      openBook(null, { suggest: next, adding });
       for (const name of ["title", "author"]) $("#review").elements[name].value = data.get(name);
       for (const tag of document.querySelectorAll("[name=tag]"))
         tag.checked = data.getAll("tag").includes(tag.value);
     };
     $("#readMode").onclick = () => switchMode(false);
     $("#suggestMode").onclick = () => switchMode(true);
+    if (draft) for (const name of ["title", "author"]) $("#review").elements[name].value = draft[name];
   }
   $("#close").onclick = () => dialog.close();
-  if ($("#unsave")) $("#unsave").onclick = () => submit({ id: b.id, status: "unsave" });
-  if ($("#decline")) $("#decline").onclick = () => submit({ id: b.id, status: "nope" });
-  if ($("#unnope")) $("#unnope").onclick = () => submit({ id: b.id, status: "unnope" });
-  if ($("#save")) $("#save").onclick = () => submit({ id: b.id, status: "want" });
+  const save = (payload) => submit(payload, adding && (b?.title ?? $("#review").elements.title.value));
+  if (adding) $("#back").onclick = () => openSearch();
+  finishControls();
+  if ($("#unsave")) $("#unsave").onclick = () => save({ id: b.id, status: "unsave" });
+  if ($("#decline")) $("#decline").onclick = () => save({ id: b.id, status: "nope" });
+  if ($("#unnope")) $("#unnope").onclick = () => save({ id: b.id, status: "unnope" });
+  if ($("#save")) $("#save").onclick = () => save({ id: b.id, status: "want" });
   $("#review").onchange = (e) => {
     if (e.target.name !== "rating") return;
     const removing = e.target.value === "not_read";
@@ -544,18 +796,19 @@ function openBook(b, suggest = false) {
   $("#review").onsubmit = (e) => {
     e.preventDefault();
     const data = new FormData(e.target);
-    if (data.get("rating") === "not_read") return submit({ id: b.id, status: "not_read" });
+    if (data.get("rating") === "not_read") return save({ id: b.id, status: "not_read" });
     const book = manual
       ? { title: data.get("title"), author: data.get("author"), tags: data.getAll("tag") }
       : { id: b.id };
-    if (suggest) return submit({ ...book, status: "suggest", reviewed: data.has("reviewed") });
+    if (suggest) return save({ ...book, status: "suggest", reviewed: data.has("reviewed") });
     const period = data.get("finishWindow");
     if (period !== null && period !== "keep" && (period !== b?.finishWindow || b?.finishAsOf !== library.today))
       book.finishWindow = period || null;
-    submit({ ...book, status: "read", rating: data.get("rating") });
+    save({ ...book, status: "read", rating: data.get("rating") });
   };
   if (!dialog.open) dialog.showModal();
-  if (manual) dialog.querySelector("input").focus();
+  if (manual && !draft) $("#review").elements.title.focus();
+  else if (adding) dialog.scrollTo(0, 0);
 }
 grid.addEventListener("click", (e) => {
   const btn = e.target.closest("button");
@@ -567,7 +820,10 @@ grid.addEventListener("click", (e) => {
 dialog.addEventListener("click", (e) => {
   if (e.target === dialog && !busy) dialog.close();
 });
-$("#add").onclick = () => openBook(null);
+$("#add").onclick = () => {
+  lookup = "";
+  openSearch();
+};
 window.addEventListener("hashchange", () => {
   query = "";
   filter = "all";
@@ -589,7 +845,22 @@ fetchShelf()
     library = data;
     render();
     scheduleRanking();
+    // Have the search ready before it's needed.
+    setTimeout(() => loadBooks().catch(() => {}), 1500);
   })
   .catch(() => {
     heading.textContent = `Couldn’t open your books. Check ${base ? "the internet connection" : "the local server"} and reload.`;
   });
+// A cover that can't be fetched becomes a plain one.
+document.addEventListener(
+  "error",
+  (event) => {
+    if (event.target.tagName !== "IMG") return;
+    const blank = document.createElement("span");
+    blank.className = event.target.closest("#found") ? "blank" : "plain";
+    const title = event.target.closest("[data-id]")?.querySelector(".title") ?? dialog.querySelector(".info h2");
+    if (blank.className === "plain") blank.textContent = title?.textContent ?? "";
+    event.target.replaceWith(blank);
+  },
+  true,
+);

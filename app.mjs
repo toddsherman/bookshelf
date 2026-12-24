@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 import { InputError } from "./library.mjs";
+import { fetchCover, searchOnline } from "./openlibrary.mjs";
+import { listById, searchRows, searchVersion } from "./recommendations/booklist.mjs";
 import { byId } from "./recommendations/catalog.mjs";
 import { RankingError } from "./recommendations/claude.mjs";
 
@@ -51,8 +53,13 @@ export async function readJson(request, limit = 16384) {
 }
 
 // The same app for your own computer and for the hosted copy. `path` is the address below `base`.
-export function createApp({ library, ranker, token, base = "" }) {
-  const forClient = (state) => ({ ...state, token, claude: ranker.describe(state.history) });
+export function createApp({ library, ranker, token, base = "", request: online = fetch }) {
+  const forClient = (state) => ({
+    ...state,
+    token,
+    claude: ranker.describe(state.history),
+    bookList: `/book-list.json?v=${searchVersion}`,
+  });
   async function respond(request, path) {
     if (request.method === "POST" && (path === "/api/books" || path === "/api/claude")) {
       if (
@@ -70,6 +77,33 @@ export function createApp({ library, ranker, token, base = "" }) {
     }
     if (request.method !== "GET") return json(405, { error: "Unsupported method." });
     if (path === "/api/shelf") return json(200, forClient(library.shelf()));
+    if (path === "/api/search") {
+      const words = (new URL(request.url).searchParams.get("q") ?? "").trim();
+      if (words.length < 2 || words.length > 100) throw new InputError("Type a title or an author first.");
+      try {
+        return json(200, { books: await searchOnline(words, online) });
+      } catch {
+        return json(502, { error: "Couldn’t look online just now. Try again, or type the book in." });
+      }
+    }
+    // The address changes whenever the list does, so a device can keep its copy.
+    if (path === "/book-list.json")
+      return new Response(searchRows, {
+        headers: {
+          ...secured,
+          "Content-Type": "application/json",
+          "Cache-Control": "private, max-age=31536000, immutable",
+        },
+      });
+    const listed = /^\/list-covers\/(OL\d+W)(-small)?\.jpg$/.exec(path);
+    if (listed) {
+      const id = listById.get("list:" + listed[1])?.coverId;
+      const data = id && (await fetchCover(id, listed[2], online));
+      if (!data) return json(404, { error: "Not found." });
+      return new Response(data, {
+        headers: { ...secured, "Content-Type": "image/jpeg", "Cache-Control": "private, max-age=2592000" },
+      });
+    }
     const page = pages.get(path) ?? publicFiles.get(path);
     if (page) return file(page, base);
     const cover = /^\/covers\/([a-z0-9-]+)\.jpg$/.exec(path);

@@ -10,6 +10,7 @@ import { attemptLimit, newAccess, sessionCookie, sessionLeft, shortestCode, tidy
 import { oneReaderOnly, setCode, upload } from "../hosted/admin.mjs";
 import { createSite } from "../hosted/site.mjs";
 import { createStore } from "../hosted/store.mjs";
+import { bookList, searchRows } from "../recommendations/booklist.mjs";
 import { hasCovers, readerName, sampleLibrary } from "./sample.mjs";
 
 const origin = "https://www.todd.sh";
@@ -50,7 +51,8 @@ async function fixture({ ranker = { configured: () => false } } = {}) {
   await upload(store, { dbPath, readerName });
   await setCode(store, code);
   const device = (options = ranker) => {
-    const site = createSite({ store: connect(), origin, base, ranker: options });
+    const request = () => assert.fail("Unplanned request");
+    const site = createSite({ store: connect(), origin, base, ranker: options, request });
     let cookie = "";
     let token = "";
     const get = (path = "", headers = {}) =>
@@ -98,6 +100,9 @@ test("without signing in, no book, cover or page code can be reached", async () 
     "/index.html",
     "/covers/pax.jpg",
     "/history-covers/1.jpg",
+    "/book-list.json",
+    bookList[0].cover,
+    "/api/search?q=harbor",
     "/books.db",
     "/hosted/site.mjs",
   ])
@@ -119,7 +124,8 @@ test("the reader's name appears nowhere in the app", async () => {
   const nameless = async (path) => assert(!(await (await ipad.get(path)).text()).includes(readerName), path);
   for (const path of ["", "/sign-in.js", "/style.css", "/icon.svg", "/manifest.webmanifest"]) await nameless(path);
   await ipad.signIn("purple otter lantern");
-  for (const path of ["", "/app.js", "/api/shelf"]) await nameless(path);
+  for (const path of ["", "/app.js", "/api/shelf", "/book-list.json"]) await nameless(path);
+  assert.equal(await (await ipad.get((await ipad.shelf()).bookList)).text(), searchRows);
 });
 
 test("the code opens the bookshelf for a year, whatever its capitals and spaces", async () => {
