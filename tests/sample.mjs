@@ -42,13 +42,13 @@ export function sampleLibrary() {
     const finished = i % 4 ? null : "2025-08-20";
     addRead.run(add(book, i), 2, ratings[i % 5], "2026-01-05", finished, "A private thought");
   });
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 12; i++) {
     const book = { title: `The Paper Harbor ${i}`, author: "Jo Invented", series: "Paper Harbor", number: i };
     addRead.run(add(book, 20 + i), 2, "up", "2026-01-06", null, null);
   }
   for (let i = 0; i < 5; i++)
     addRead.run(
-      add({ title: `Someone Else’s Book ${i}`, author: "Lee Made-Up" }, 30 + i),
+      add({ title: `Someone Else’s Book ${i}`, author: "Lee Made-Up" }, 33 + i),
       1,
       "up",
       "2026-01-07",

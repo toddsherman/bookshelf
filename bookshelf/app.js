@@ -39,7 +39,6 @@ let library,
   rankTimer,
   query = "",
   filter = "all",
-  maxBooks = 30,
   busy = false,
   timer;
 const chosen = new Set();
@@ -51,12 +50,25 @@ const readBooks = () => library.history.filter((b) => b.status === "read");
 const savedBooks = () => library.history.filter((b) => b.status === "want");
 const nopeBooks = () => library.history.filter((b) => b.status === "nope");
 const layoutKey = "bookshelf.layout";
+const sortKey = "bookshelf.sort";
 let layout = "thumbnails";
+let sort = "rated";
 try {
   if (localStorage.getItem(layoutKey) === "list") layout = "list";
+  if (localStorage.getItem(sortKey) === "title") sort = "title";
 } catch {
-  // The layout still works when browser storage is disabled.
+  // Both still work when browser storage is disabled.
 }
+function remember(key, value) {
+  try {
+    localStorage.setItem(key, value);
+  } catch {
+    // Retain the choice for this page.
+  }
+}
+// Like a library, file "The Lion of Mars" under L, and book 2 before book 10.
+const titleKey = (b) => b.title.replace(/^(the|an?)\s+/i, "");
+const alphabet = new Intl.Collator("en", { numeric: true, ignorePunctuation: true });
 function applyLayout() {
   grid.classList.toggle("compact", layout === "list");
   for (const button of heading.querySelectorAll("[data-layout]")) {
@@ -78,11 +90,7 @@ function viewControls() {
     if (!next || next === layout) return;
     layout = next;
     applyLayout();
-    try {
-      localStorage.setItem(layoutKey, layout);
-    } catch {
-      // Retain the choice for this page.
-    }
+    remember(layoutKey, layout);
   };
   applyLayout();
 }
@@ -193,21 +201,14 @@ function list() {
   let empty;
   end.innerHTML = "";
   if (view() === "books") {
-    const all = readBooks().filter(
+    items = readBooks().filter(
       (b) =>
         (filter === "all" || b.rating === filter) &&
         [b.title, b.author, b.series].join(" ").toLowerCase().includes(query.toLowerCase().trim()),
     );
-    items = all.slice(0, maxBooks);
+    if (sort === "title") items.sort((a, b) => alphabet.compare(titleKey(a), titleKey(b)));
     empty = "No books match. Try another title or filter.";
-    $("#total").textContent = all.length + " " + (all.length === 1 ? "book" : "books");
-    if (all.length > maxBooks) {
-      end.innerHTML = '<button class="outline" id="more">Show more books</button>';
-      $("#more").onclick = () => {
-        maxBooks += 30;
-        list();
-      };
-    }
+    $("#total").textContent = items.length + " " + (items.length === 1 ? "book" : "books");
   } else if (view() === "saved") {
     items = savedBooks();
     empty = "Nothing saved yet. Tap the bookmark on a book in Discover to keep it here.";
@@ -219,13 +220,13 @@ function list() {
     empty = chosen.size
       ? "No picks left in these genres. Show all picks or try another genre."
       : "You’ve reached the end of this collection. More titles can be added to the local catalog.";
-    if (items.length > 10) {
-      end.innerHTML = `<button class="outline" id="back-top">${icon("arrow")} Back to top</button>`;
-      $("#back-top").onclick = () => {
-        $("#discover").focus({ preventScroll: true });
-        window.scrollTo(0, 0);
-      };
-    }
+  }
+  if (items.length > 10) {
+    end.innerHTML = `<button class="outline" id="back-top">${icon("arrow")} Back to top</button>`;
+    $("#back-top").onclick = () => {
+      $("#" + view()).focus({ preventScroll: true });
+      window.scrollTo(0, 0);
+    };
   }
   // A filtered pick keeps its place in the full ranking.
   const ranks = discovering() ? new Map(library.recommendations.map((b, i) => [b.id, i + 1])) : new Map();
@@ -258,16 +259,22 @@ function render() {
     )
       .reverse()
       .map(([k, label]) => `<option value="${k}">${label}</option>`)
-      .join("")}</select><span id="total" aria-live="polite"></span></div>`;
+      .join(
+        "",
+      )}</select><select id="sort" aria-label="Sort my books"><option value="rated">Recently rated</option><option value="title">Title A–Z</option></select><span id="total" aria-live="polite"></span></div>`;
     $("#filter").value = filter;
     $("#filter").onchange = (e) => {
       filter = e.target.value;
-      maxBooks = 30;
+      list();
+    };
+    $("#sort").value = sort;
+    $("#sort").onchange = (e) => {
+      sort = e.target.value;
+      remember(sortKey, sort);
       list();
     };
     $("#query").oninput = (e) => {
       query = e.target.value;
-      maxBooks = 30;
       list();
     };
   } else {
@@ -397,7 +404,6 @@ async function submit(payload) {
     if (view() === "books" && !payload.id) {
       filter = "all";
       query = "";
-      maxBooks = 30;
     }
     render();
     const replacement = grid.children[slot];
@@ -565,7 +571,6 @@ $("#add").onclick = () => openBook(null);
 window.addEventListener("hashchange", () => {
   query = "";
   filter = "all";
-  maxBooks = 30;
   chosen.clear();
   render();
   window.scrollTo(0, 0);

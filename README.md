@@ -7,7 +7,7 @@ This is the code behind it. The live app is behind a sign-in, and his books and 
 ## What it does
 
 - **Discover** shows 100 picks in order, with genre filters. Each pick shows its genres, similar books the reader liked and the book it follows in a series.
-- **My books** holds what the reader has finished, rated with a thumbs down, a thumbs up or two thumbs up. “Didn’t read” corrects a mistake.
+- **My books** holds what the reader has finished, rated with a thumbs down, a thumbs up or two thumbs up. It sorts by latest rating or by title. “Didn’t read” corrects a mistake.
 - **Saved** holds books to read later.
 - **Nope** holds books the reader doesn’t want to read. That counts as a mild no, weaker than a thumbs down.
 - **Add a book** covers anything read at school or borrowed.

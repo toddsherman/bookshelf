@@ -358,3 +358,54 @@ test("Discover displays 100 picks in one list and keeps the current row after a 
   await checkGrid();
   assert.deepEqual(errors, []);
 });
+
+test("My books is one full list that sorts by title", async (t) => {
+  const { start } = await import("../server.mjs");
+  const { createRanker } = await import("../recommendations/claude.mjs");
+  const { readerName, sampleLibrary } = await import("./sample.mjs");
+  const { path: dbPath, remove } = sampleLibrary();
+  const app = await start({ dbPath, port: 0, readerName, ranker: createRanker({ configured: () => false }) });
+  const browser = await chromium.launch({ channel: "chrome", headless: true });
+  t.after(async () => {
+    await browser.close();
+    await new Promise((resolve) => app.server.close(resolve));
+    remove();
+  });
+  const page = await browser.newPage();
+  page.setDefaultTimeout(6000);
+  await page.goto(app.url + "/#books");
+  await page.waitForSelector("#grid article");
+  const titles = () => page.locator("article .title").allTextContents();
+  // Every book is there from the start, latest rating first.
+  const { history } = await (await fetch(app.url + "/api/shelf")).json();
+  const rated = history.filter((b) => b.status === "read").map((b) => b.title);
+  assert(rated.length > 30);
+  assert.deepEqual(await titles(), rated);
+  assert.equal(await page.locator("#total").textContent(), rated.length + " books");
+  assert.equal(await page.getByText("Show more").count(), 0);
+  await page.click("#back-top");
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  assert.equal(await page.evaluate(() => document.activeElement.id), "books");
+  // "The" doesn't count, and book 2 comes before book 10.
+  await page.selectOption("#sort", "title");
+  const sorted = await titles();
+  assert.deepEqual(sorted.toSorted(), rated.toSorted());
+  const letters = sorted.map((title) => title.replace(/^(The|An?) /, "").replace(/\d+/, (n) => n.padStart(3, "0")));
+  assert.deepEqual(
+    letters,
+    letters.toSorted((a, b) => a.localeCompare(b, "en", { ignorePunctuation: true })),
+  );
+  // It works with the rating filter and search, and the choice stays after a reload.
+  await page.selectOption("#filter", "up");
+  await page.fill("#query", "paper harbor");
+  assert.deepEqual(
+    await titles(),
+    Array.from({ length: 12 }, (_, i) => `The Paper Harbor ${i + 1}`),
+  );
+  await page.reload();
+  await page.waitForSelector("#grid article");
+  assert.equal(await page.locator("#sort").inputValue(), "title");
+  assert.deepEqual(await titles(), sorted);
+  await page.selectOption("#sort", "rated");
+  assert.deepEqual(await titles(), rated);
+});
